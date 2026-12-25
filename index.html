@@ -284,6 +284,7 @@
   var editing = false;
   var undoFn = null;
   var toastTimer = null;
+  var quietUntil = 0;
 
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
@@ -406,9 +407,19 @@
   $('#toastUndo').addEventListener('click', function () {
     if (undoFn) { undoFn(); save(); render(); }
     hideToast();
+    settle();
   });
 
   /* ---------- Actions ---------- */
+
+  /* When something under the finger has just moved, the second half of a double
+     tap would land on whatever slid into its place. settle() makes the list
+     ignore taps for half a second. */
+  function settle() { quietUntil = performance.now() + 500; }
+  function ignoreWhileSettling(e) {
+    if (performance.now() < quietUntil) { e.preventDefault(); e.stopPropagation(); }
+  }
+  $('#main').addEventListener('click', ignoreWhileSettling, true);
 
   $('#main').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
@@ -456,6 +467,7 @@
     }
     save();
     render();
+    if (act === 'got') settle();
   });
 
   $('#tabs').addEventListener('click', function (e) {
