@@ -260,7 +260,7 @@
 
 <dialog id="askDlg">
   <h3>Item or store?</h3>
-  <p>These lines have no x and number. An item is added at x0. Nothing is replaced until you tap Replace list.</p>
+  <p><span id="askCount"></span> no x and number. An item is added at x0. Nothing is replaced until you tap Replace list.</p>
   <ul class="asklist" id="askList"></ul>
   <div class="drow">
     <button type="button" id="askBack">Back</button>
@@ -352,9 +352,9 @@
       if (isList(d)) return d;
     } catch (e) {}
     copyDue = true;
-    notice = 'Your saved list is there but couldn’t be read, so this is the starter list. ';
+    notice = 'Your saved list couldn’t be read, so this is the starter list. ';
     try { notice += 'A copy of the old data was kept as “' + keepCopy() + '”.'; }
-    catch (e) { notice += 'There was no room to copy the old data, so nothing will be saved over it.'; }
+    catch (e) { notice += 'The old data couldn’t be copied, so nothing will be saved over it.'; }
     return seed();
   }
 
@@ -680,6 +680,8 @@
   $('#noticeClose').addEventListener('click', function () { notice = ''; renderNotice(); settle(); });
 
   function askAboutLines() {
+    var n = pasted.filter(function (e) { return e.ask; }).length;
+    $('#askCount').textContent = n === 1 ? '1 line has' : n + ' lines have';
     $('#askList').innerHTML = pasted.map(function (e, i) {
       if (!e.ask) return '';
       function choice(kind, label) {
@@ -711,6 +713,7 @@
   }
 
   render();
+
 })();
 </script>
 </body>
