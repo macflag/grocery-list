@@ -79,9 +79,12 @@
     display: flex; justify-content: space-between; align-items: baseline;
     margin: 0 4px 8px; font-size: 19px; font-weight: 700;
   }
-  .store h2 .sub { font-size: 14px; font-weight: 500; color: var(--muted); }
+  .store h2 .sub { flex-shrink: 0; margin-left: 12px; font-size: 14px; font-weight: 500; color: var(--muted); }
   .list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
   .list li + li { border-top: 1px solid var(--line); }
+
+  /* A very long word wraps instead of running under the buttons. */
+  .store h2, .name, .add { overflow-wrap: anywhere; }
 
   /* Items page */
   .row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 8px 6px 14px; }
@@ -96,8 +99,8 @@
   .qty { min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
   .row.need .qty { color: var(--red); font-size: 19px; }
   .order { display: flex; flex-direction: column; gap: 2px; }
-  .order button { width: 36px; height: 24px; border-radius: 6px; background: var(--surface-2); font-size: 12px; }
-  .ebtn { min-height: 40px; padding: 0 12px; border-radius: 8px; background: var(--surface-2); font-size: 15px; }
+  .order button { width: 44px; height: 44px; border-radius: 8px; background: var(--surface-2); font-size: 14px; }
+  .ebtn { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 8px; background: var(--surface-2); font-size: 15px; }
   .ebtn.danger { color: #ff8a8d; }
   .add {
     width: 100%; margin-top: 8px; min-height: 48px; border-radius: var(--radius);
@@ -114,7 +117,7 @@
     min-width: 48px; height: 36px; line-height: 36px; border-radius: 18px;
     background: var(--red); color: #fff; font-size: 17px;
   }
-  .shop .name { flex: 1; font-size: 19px; font-weight: 600; }
+  .shop .name { flex: 1; min-width: 0; font-size: 19px; font-weight: 600; }
   .shop .tick {
     width: 30px; height: 30px; border-radius: 15px; border: 2px solid var(--muted);
   }
