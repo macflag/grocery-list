@@ -181,6 +181,18 @@
     background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
     padding: 10px; font: 16px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
   }
+  .asklist { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+  .asklist li { padding: 10px 0; border-top: 1px solid var(--line); }
+  .asklist .name { display: block; margin-bottom: 8px; font-weight: 600; }
+  .pick { display: flex; gap: 8px; }
+  .pick label { flex: 1; position: relative; }
+  .pick input { position: absolute; opacity: 0; }
+  .pick span {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 44px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-weight: 600;
+  }
+  .pick input:checked + span { background: var(--blue); color: var(--text); }
+  .pick input:focus-visible + span { outline: 2px solid var(--blue-lit); outline-offset: -2px; }
   .drow { display: flex; gap: 8px; margin-top: 12px; }
   .drow button { flex: 1; min-height: 48px; border-radius: 10px; background: var(--surface-2); font-weight: 600; }
   .drow button.primary { background: var(--blue); }
@@ -228,6 +240,16 @@
   </div>
 </dialog>
 
+<dialog id="askDlg">
+  <h3>Item or store?</h3>
+  <p>These lines have no x and number. An item is added at x0. Nothing is replaced until you tap Replace list.</p>
+  <ul class="asklist" id="askList"></ul>
+  <div class="drow">
+    <button type="button" id="askBack">Back</button>
+    <button type="button" id="askOk" class="primary">Replace list</button>
+  </div>
+</dialog>
+
 <script>
 (function () {
   'use strict';
@@ -263,6 +285,9 @@
     });
   }
 
+  /* A name is one line, so "Copy list" always pastes back the same. */
+  function cleanName(s) { return s.replace(/\s*[\r\n\u2028\u2029]\s*/g, ' ').trim(); }
+
   function seed() {
     return { stores: SEED.map(function (s) {
       return { id: uid(), name: s.name, items: s.items.map(function (p) {
@@ -290,8 +315,8 @@
   var quietUntil = 0;
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch (e) { showToast('Could not save on this device', null); }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+    catch (e) { showToast('Could not save on this device', null); return false; }
   }
 
   function needed(items) { return items.filter(function (i) { return i.qty > 0; }); }
@@ -417,12 +442,14 @@
 
   /* When something under the finger has just moved, the second half of a double
      tap would land on whatever slid into its place. settle() makes the list
-     ignore taps for half a second. */
+     and the paste dialogs ignore taps for half a second. */
   function settle() { quietUntil = performance.now() + 500; }
   function ignoreWhileSettling(e) {
     if (performance.now() < quietUntil) { e.preventDefault(); e.stopPropagation(); }
   }
-  $('#main').addEventListener('click', ignoreWhileSettling, true);
+  ['#main', '#textDlg', '#askDlg'].forEach(function (s) {
+    $(s).addEventListener('click', ignoreWhileSettling, true);
+  });
 
   $('#main').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
@@ -434,7 +461,7 @@
     if (!s) return;
     if (act === 'add') {
       var name = prompt('New item for ' + s.name);
-      if (name && name.trim()) { s.items.push({ id: uid(), name: name.trim(), qty: 0 }); save(); render(); }
+      if (name && name.trim()) { s.items.push({ id: uid(), name: cleanName(name), qty: 0 }); save(); render(); }
       return;
     }
 
@@ -459,7 +486,7 @@
       case 'rename':
         var nn = prompt('Rename item', it.name);
         if (!nn || !nn.trim()) return;
-        it.name = nn.trim();
+        it.name = cleanName(nn);
         break;
       case 'del':
         if (!confirm('Delete ' + it.name + ' from ' + s.name + '?')) return;
@@ -491,24 +518,36 @@
     }).join('\n\n');
   }
 
-  function parse(text) {
-    var stores = [], cur = null;
+  /* Turns pasted text into one entry per line; only blank lines are left out.
+     "Banana x3" is an item. Any other line is a store if it is the first line or
+     follows a blank line. If not, it is marked ask, and stays an item at x0
+     unless the person says it is a store. */
+  function readLines(text) {
+    var entries = [], startsGroup = true;
     text.split(/\r?\n/).forEach(function (line) {
       line = line.trim();
-      if (!line) return;
+      if (!line) { startsGroup = true; return; }
       var m = line.match(/^(.+?)\s+[xX]\s*(\d+)$/);
-      if (m) {
-        if (!cur) { cur = { id: uid(), name: 'List', items: [] }; stores.push(cur); }
-        cur.items.push({ id: uid(), name: m[1].trim(), qty: Math.min(99, parseInt(m[2], 10)) });
-      } else {
-        cur = { id: uid(), name: line, items: [] };
-        stores.push(cur);
-      }
+      if (m) entries.push({ kind: 'item', name: m[1].trim(), qty: Math.min(99, parseInt(m[2], 10)) });
+      else if (startsGroup) entries.push({ kind: 'store', name: line });
+      else entries.push({ kind: 'item', name: line, qty: 0, ask: true });
+      startsGroup = false;
     });
-    return stores.filter(function (s) { return s.items.length; });
+    return entries;
   }
 
-  var menu = $('#menu'), textDlg = $('#textDlg'), textMode = null;
+  function buildStores(entries) {
+    var stores = [];
+    entries.forEach(function (e) {
+      if (e.kind === 'store') { stores.push({ id: uid(), name: e.name, items: [] }); return; }
+      if (!stores.length) stores.push({ id: uid(), name: 'List', items: [] });
+      stores[stores.length - 1].items.push({ id: uid(), name: e.name, qty: e.qty });
+    });
+    return stores;
+  }
+
+  var menu = $('#menu'), textDlg = $('#textDlg'), askDlg = $('#askDlg'), textMode = null;
+  var pasted = [];
 
   $('#menuBtn').addEventListener('click', function () { menu.showModal(); });
 
@@ -523,7 +562,7 @@
       ta.readOnly = true;
     } else {
       $('#textTitle').textContent = 'Replace list from text';
-      $('#textHelp').textContent = 'Paste your list. A line on its own is a store name; each item line ends with x and a number. This replaces everything.';
+      $('#textHelp').textContent = 'Paste your list. The first line, and any line after a blank line, is a store name. Each item goes on its own line and ends with x and a number, like “Banana x3”. You’ll be asked about any other line. This replaces everything.';
       $('#textOk').textContent = 'Replace list';
       ta.value = '';
       ta.readOnly = false;
@@ -558,19 +597,53 @@
   $('#textCancel').addEventListener('click', function () { textDlg.close(); });
   $('#textOk').addEventListener('click', function () {
     if (textMode === 'import') {
-      var stores = parse($('#textArea').value);
-      if (!stores.length) {
+      pasted = readLines($('#textArea').value);
+      if (!pasted.length) {
         $('#textHelp').textContent = 'No items found. Each item line must end with x and a number, like “Banana x3”.';
         return;
       }
-      var snapshot = JSON.stringify(state);
-      state = { stores: stores };
-      tab = 'items';
-      save(); render();
-      showToast('List replaced', function () { state = JSON.parse(snapshot); });
+      if (pasted.some(function (e) { return e.ask; })) {
+        textDlg.close();
+        askAboutLines();
+        return;
+      }
+      if (!pasted.some(function (e) { return e.kind === 'item'; }) &&
+          !confirm('No items found, only store names: ' + pasted.map(function (e) { return e.name; }).join(', ') +
+                   '. Replace your list with empty stores?')) return;
+      replaceList();
     }
     textDlg.close();
   });
+
+  function askAboutLines() {
+    $('#askList').innerHTML = pasted.map(function (e, i) {
+      if (!e.ask) return '';
+      function choice(kind, label) {
+        return '<label><input type="radio" name="ask' + i + '" value="' + kind + '"' + (e.kind === kind ? ' checked' : '') + '><span>' + label + '</span></label>';
+      }
+      return '<li><span class="name">' + esc(e.name) + '</span>' +
+        '<div class="pick" role="radiogroup" aria-label="' + esc(e.name) + '">' + choice('item', 'Item') + choice('store', 'Store') + '</div></li>';
+    }).join('');
+    askDlg.showModal();
+    $('#askList').scrollTop = 0;
+    settle();
+  }
+
+  $('#askList').addEventListener('change', function (e) {
+    pasted[+e.target.name.slice(3)].kind = e.target.value;
+  });
+  $('#askBack').addEventListener('click', function () { askDlg.close(); textDlg.showModal(); settle(); });
+  $('#askOk').addEventListener('click', function () { askDlg.close(); replaceList(); });
+
+  function replaceList() {
+    var snapshot = JSON.stringify(state);
+    state = { stores: buildStores(pasted) };
+    tab = 'items';
+    var saved = save();
+    render();
+    settle();
+    if (saved) showToast('List replaced', function () { state = JSON.parse(snapshot); });
+  }
 
   render();
 })();
