@@ -68,6 +68,16 @@
   .hbtn.on { background: var(--blue); }
   .hbtn.dots { width: 44px; padding: 0; font-size: 22px; line-height: 1; }
 
+  .notice {
+    flex-shrink: 0; padding: 12px 16px;
+    background: var(--surface); border-bottom: 1px solid var(--line);
+  }
+  .notice[hidden] { display: none; }
+  .notice p { margin: 0 0 10px; font-size: 15px; overflow-wrap: anywhere; }
+  .notice div { display: flex; gap: 8px; }
+  .notice button { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--surface-2); font-size: 15px; font-weight: 600; }
+  .notice button.primary { background: var(--blue); }
+
   main {
     flex: 1; min-height: 0;
     overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
@@ -211,6 +221,14 @@
   <button class="hbtn dots" id="menuBtn" type="button" aria-label="Menu">⋯</button>
 </header>
 
+<section class="notice" id="notice" aria-label="About this list" hidden>
+  <p id="noticeMsg"></p>
+  <div>
+    <button type="button" id="noticePaste" class="primary">Paste a backup</button>
+    <button type="button" id="noticeClose">Dismiss</button>
+  </div>
+</section>
+
 <main id="main"></main>
 
 <nav id="tabs" aria-label="Pages"></nav>
@@ -256,24 +274,25 @@
 
   var KEY = 'groceries-v1';
 
+  /* Starter list: names only, every item starts at x0. */
   var SEED = [
     { name: 'Publix/Whole Foods', items: [
-      ['Lime', 0], ['Banana', 3], ['Tart cherry', 0],
-      ['Distilled Water', 2], ['Water bottle', 0],
-      ['Cleaner', 0], ['Cleaning vinegar', 0], ['Trash bags', 0],
-      ['Milk', 1], ['Fage 0%', 0],
-      ['English muffin', 0], ['Apple Jam', 0], ['Blueberry jam', 0],
-      ['Ice', 0]
+      'Lime', 'Banana', 'Tart cherry',
+      'Distilled Water', 'Water bottle',
+      'Cleaner', 'Cleaning vinegar', 'Trash bags',
+      'Milk', 'Fage 0%',
+      'English muffin', 'Apple Jam', 'Blueberry jam',
+      'Ice'
     ]},
     { name: 'Costco', items: [
-      ['Spinach', 2], ['Carrots', 1],
-      ['Chicken', 1],
-      ['Milk', 0], ['Butter', 0],
-      ['Honey', 0], ['Maple syrup', 0],
-      ['Dawn', 0], ['Tide', 0], ['Paper towels', 0], ['Toilet Paper', 0], ['Bounce', 0], ['Lysol', 0],
-      ['Veggies', 0], ['Strawberries', 0], ['Berries', 0], ['Salmon', 0], ['Mahi', 0],
-      ['Rice', 0],
-      ['Listerine', 0]
+      'Spinach', 'Carrots',
+      'Chicken',
+      'Milk', 'Butter',
+      'Honey', 'Maple syrup',
+      'Dawn', 'Tide', 'Paper towels', 'Toilet Paper', 'Bounce', 'Lysol',
+      'Veggies', 'Strawberries', 'Berries', 'Salmon', 'Mahi',
+      'Rice',
+      'Listerine'
     ]}
   ];
 
@@ -291,19 +310,51 @@
   function seed() {
     return { stores: SEED.map(function (s) {
       return { id: uid(), name: s.name, items: s.items.map(function (p) {
-        return { id: uid(), name: p[0], qty: p[1] };
+        return { id: uid(), name: p, qty: 0 };
       })};
     })};
+  }
+
+  var notice = '';      // message above the list, '' for none
+  var copyDue = false;  // KEY holds data that can't be read and isn't copied yet
+
+  function isList(d) {
+    return !!d && Array.isArray(d.stores) && d.stores.every(function (s) {
+      return !!s && typeof s.id === 'string' && typeof s.name === 'string' &&
+        Array.isArray(s.items) && s.items.every(function (i) {
+          return !!i && typeof i.id === 'string' && typeof i.name === 'string' && typeof i.qty === 'number';
+        });
+    });
+  }
+
+  /* Copies unreadable data to a name of its own and returns that name. An
+     earlier copy is never overwritten. Throws if there is no room. */
+  function keepCopy() {
+    var raw = localStorage.getItem(KEY), n = 1, name, old;
+    do {
+      name = KEY + '-unreadable' + (n > 1 ? '-' + n : '');
+      old = localStorage.getItem(name);
+      n++;
+    } while (old !== null && old !== raw);
+    if (old === null && raw !== null) localStorage.setItem(name, raw);
+    copyDue = false;
+    return name;
   }
 
   function load() {
     try {
       var raw = localStorage.getItem(KEY);
-      if (raw) {
-        var d = JSON.parse(raw);
-        if (d && Array.isArray(d.stores)) return d;
+      if (!raw) {
+        notice = 'This is the starter list, because no saved list was found on this device.';
+        return seed();
       }
+      var d = JSON.parse(raw);
+      if (isList(d)) return d;
     } catch (e) {}
+    copyDue = true;
+    notice = 'Your saved list is there but couldn’t be read, so this is the starter list. ';
+    try { notice += 'A copy of the old data was kept as “' + keepCopy() + '”.'; }
+    catch (e) { notice += 'There was no room to copy the old data, so nothing will be saved over it.'; }
     return seed();
   }
 
@@ -315,7 +366,11 @@
   var quietUntil = 0;
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+    try {
+      if (copyDue) keepCopy();
+      localStorage.setItem(KEY, JSON.stringify(state));
+      return true;
+    }
     catch (e) { showToast('Could not save on this device', null); return false; }
   }
 
@@ -339,11 +394,17 @@
     }).join('');
   }
 
+  function renderNotice() {
+    $('#notice').hidden = !notice;
+    $('#noticeMsg').textContent = notice;
+  }
+
   function render() {
     if (tab !== 'items' && tab !== 'need') tab = 'need';
     if (tab !== 'items') editing = false;
 
     renderTabs();
+    renderNotice();
 
     var editBtn = $('#editBtn');
     editBtn.hidden = tab !== 'items';
@@ -615,6 +676,9 @@
     textDlg.close();
   });
 
+  $('#noticePaste').addEventListener('click', function () { openText('import'); });
+  $('#noticeClose').addEventListener('click', function () { notice = ''; renderNotice(); settle(); });
+
   function askAboutLines() {
     $('#askList').innerHTML = pasted.map(function (e, i) {
       if (!e.ask) return '';
@@ -636,13 +700,14 @@
   $('#askOk').addEventListener('click', function () { askDlg.close(); replaceList(); });
 
   function replaceList() {
-    var snapshot = JSON.stringify(state);
+    var snapshot = JSON.stringify(state), oldNotice = notice;
     state = { stores: buildStores(pasted) };
     tab = 'items';
     var saved = save();
+    if (saved) notice = '';
     render();
     settle();
-    if (saved) showToast('List replaced', function () { state = JSON.parse(snapshot); });
+    if (saved) showToast('List replaced', function () { state = JSON.parse(snapshot); notice = oldNotice; });
   }
 
   render();
